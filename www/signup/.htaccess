@@ -1,0 +1,4 @@
+# Subdirectory .htaccess with rewrite rules using [L] flag
+RewriteEngine On
+RewriteRule ^buy-now$ test.php [L]
+RewriteRule ^special-offer$ test.php?offer=1 [L]

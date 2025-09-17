@@ -1,0 +1,17 @@
+# Parent directory .htaccess with multiple rules
+RewriteEngine On
+
+# FIRST: Block access to blocked-folder directories - redirect to alternative
+RewriteRule ^blocked-folder/(.*)$ /alternative-response.html [R=302,L]
+RewriteRule ^blocked-folder-no-htaccess/(.*)$ /alternative-response.html [R=302,L]
+
+RewriteCond %{HTTPS} off
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Add custom header to test if parent non-rewrite rules are inherited
+Header always set X-Parent-Rule "ParentApplied"
+
+# Block access to .txt files
+<Files "*.txt">
+    Require all denied
+</Files>

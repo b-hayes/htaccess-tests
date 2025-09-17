@@ -1,0 +1,169 @@
+# Apache .htaccess Processing Test Suite
+#
+# Note: @no-redirect tags prevent JetBrains HTTP client from automatically
+# following redirects, allowing us to see the actual 301/302 status codes
+# and test redirect behavior properly.
+
+### Test 1: HTTP request to root - should get HTTPS redirect
+# Expected: 301 redirect to HTTPS
+// @no-redirect
+GET http://localhost:8080/
+Accept: text/html
+
+> {%
+client.test("Root HTTPS redirect", function() {
+    client.assert(response.status === 301, "Expected 301 redirect");
+    client.assert(response.headers.valueOf("Location").includes("https://"), "Expected HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 2: HTTP request to /signup/buy-now - subdirectory rewrite BLOCKS parent HTTPS redirect
+# Expected: 200 OK (subdirectory rule wins, parent HTTPS redirect ignored)
+GET http://localhost:8080/signup/buy-now
+Accept: text/html
+
+> {%
+client.test("Subdirectory blocks parent HTTPS redirect", function() {
+    client.assert(response.status === 200, "Expected 200 OK, not HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header still applied");
+});
+%}
+
+### Test 3: HTTP request to /signup/test.php directly - subdirectory blocks parent rules
+# Expected: 200 OK (no HTTPS redirect due to subdirectory .htaccess)
+GET http://localhost:8080/signup/test.php
+Accept: text/html
+
+> {%
+client.test("Subdirectory blocks parent rules for direct file access", function() {
+    client.assert(response.status === 200, "Expected 200 OK, not HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header still applied");
+});
+%}
+
+### Test 4: HTTP request to /signup/special-offer - another subdirectory rewrite test
+# Expected: 200 OK (subdirectory rewrite rule, no parent HTTPS redirect)
+GET http://localhost:8080/signup/special-offer
+Accept: text/html
+
+> {%
+client.test("Subdirectory rewrite with query parameter", function() {
+    client.assert(response.status === 200, "Expected 200 OK");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 5: File that doesn't match subdirectory rules - still no parent rules
+# Expected: 404 Not Found (NOT HTTPS redirect - subdirectory context blocks parent)
+GET http://localhost:8080/signup/nonexistent
+Accept: text/html
+
+> {%
+client.test("Unmatched file in subdirectory - no parent fallback", function() {
+    client.assert(response.status === 404, "Expected 404 Not Found");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 6: Subdirectory WITHOUT .htaccess - inherits parent rules normally
+# Expected: 301 redirect to HTTPS (parent rules work)
+// @no-redirect
+GET http://localhost:8080/test-no-htaccess/simple.html
+Accept: text/html
+
+> {%
+client.test("No subdirectory .htaccess - parent rules inherited", function() {
+    client.assert(response.status === 301, "Expected 301 HTTPS redirect");
+    client.assert(response.headers.valueOf("Location").includes("https://"), "Expected HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 7: Subdirectory WITH RewriteEngine Off - blocks parent rewrite rules
+# Expected: 200 OK (no HTTPS redirect, RewriteEngine Off blocks parent)
+GET http://localhost:8080/test-rewrite-off/simple.html
+Accept: text/html
+
+> {%
+client.test("RewriteEngine Off blocks parent rewrite rules", function() {
+    client.assert(response.status === 200, "Expected 200 OK, not HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header still applied");
+});
+%}
+
+### Test 8: Subdirectory WITH minimal RewriteEngine On - blocks parent rules
+# Expected: 200 OK (even minimal rewrite rules block parent)
+GET http://localhost:8080/test-minimal-rewrite/test.html
+Accept: text/html
+
+> {%
+client.test("Minimal RewriteEngine On blocks parent rules", function() {
+    client.assert(response.status === 200, "Expected 200 OK, not HTTPS redirect");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header still applied");
+});
+%}
+
+### Test 9: Parent file access restrictions - inherited by ALL subdirectories
+# Expected: 403 Forbidden (parent <Files> directive works everywhere)
+GET http://localhost:8080/test.txt
+Accept: text/html
+
+> {%
+client.test("Parent file restriction in root", function() {
+    client.assert(response.status === 403, "Expected 403 Forbidden");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 10: Parent file restrictions work in subdirectories WITH .htaccess
+# Expected: 403 Forbidden (non-rewrite rules inherited normally)
+GET http://localhost:8080/signup/test.txt
+Accept: text/html
+
+> {%
+client.test("Parent file restriction in subdirectory with .htaccess", function() {
+    client.assert(response.status === 403, "Expected 403 Forbidden");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 11: Parent file restrictions work in subdirectories WITHOUT .htaccess
+# Expected: 403 Forbidden (normal inheritance)
+GET http://localhost:8080/test-no-htaccess/test.txt
+Accept: text/html
+
+> {%
+client.test("Parent file restriction in subdirectory without .htaccess", function() {
+    client.assert(response.status === 403, "Expected 403 Forbidden");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 12: CRITICAL - Parent blocking rule vs subdirectory WITH .htaccess
+# Expected: 302 redirect to /subdirectory-response.html (subdirectory wins!)
+// @no-redirect
+GET http://localhost:8080/blocked-folder/test.html
+Accept: text/html
+
+> {%
+client.test("Subdirectory .htaccess bypasses parent blocking rule", function() {
+    client.assert(response.status === 302, "Expected 302 redirect");
+    client.assert(response.headers.valueOf("Location").includes("subdirectory-response.html"), "Expected subdirectory rule to win");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}
+
+### Test 13: CRITICAL - Parent blocking rule vs subdirectory WITHOUT .htaccess
+# Expected: 302 redirect to /alternative-response.html (parent blocking rule works)
+// @no-redirect
+GET http://localhost:8080/blocked-folder-no-htaccess/test.html
+Accept: text/html
+
+> {%
+client.test("Parent blocking rule works without subdirectory .htaccess", function() {
+    client.assert(response.status === 302, "Expected 302 redirect");
+    client.assert(response.headers.valueOf("Location").includes("alternative-response.html"), "Expected parent blocking rule to work");
+    client.assert(response.headers.valueOf("X-Parent-Rule") === "ParentApplied", "Expected parent header");
+});
+%}

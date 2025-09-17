@@ -1,0 +1,3 @@
+# Subdirectory .htaccess that should be overridden by parent blocking rule
+RewriteEngine On
+RewriteRule ^(.*)$ /subdirectory-response.html [R=302,L]

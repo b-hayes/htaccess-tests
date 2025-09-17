@@ -1,0 +1,4 @@
+# Minimal subdirectory .htaccess that shouldn't affect any files
+RewriteEngine On
+# This rule should never match anything
+RewriteRule ^impossible-match-xyz123$ /dev/null [L]
